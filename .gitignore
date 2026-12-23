@@ -1,0 +1,10 @@
+# challenge data and generated artefacts, never redistributable while the challenges run
+*.csv
+*.parquet
+*.npy
+*.tar.gz
+# compiled binaries (the C source is tracked)
+mldec
+mldec2
+mldec3
+mldec_dbg
