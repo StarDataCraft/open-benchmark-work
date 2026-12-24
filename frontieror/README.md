@@ -98,6 +98,14 @@ exhaustive search over small plans found exactly one that totals 87 — a single
 at node 2, not the two orders the prose describes — which confirmed the transcription and
 showed the prose, not the semantics, was wrong.
 
+**Where a search starts can matter more than how long it runs.** In `stocksim2026` at T=12
+a single coordinate-descent sweep cannot finish inside 60 s, so the incumbent it starts from
+decides most of the answer. Starting from the zero-order plan spends the sweep discovering
+that stock is worth holding at all. Building a family of order-up-to policies first, by one
+forward pass over the tree, and taking the cheapest as the incumbent cut the objective by
+10-20% (T=8 54136 to 45694, T=10 346773 to 277021, T=12 1853306 to 1653046) with the public
+tiny instance still at its proven optimum.
+
 **Structure that makes search affordable.** In `stocksim2026` every demand history reaching
 a node shares that node's decision, so each node has one state and the tree is walked once
 instead of replaying 2^T paths, weighting a node at depth d by its 2^(T-d) leaves. A node's
