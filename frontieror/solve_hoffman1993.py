@@ -19,7 +19,11 @@ Measured and rejected, all on the large instance:
     narrow columns are needed to close out a partition;
   - branching widest-first instead of cheapest-per-row: no solution found at all;
   - ruin and recreate re-tiling 2 to 12 freed columns exactly: 27000 moves, zero improved;
-  - randomised restarts sharing the incumbent bound: 10 dives, none beat the first.
+  - randomised restarts sharing the incumbent bound: 10 dives, none beat the first;
+  - beam search over partial covers, ranked by cost per row covered, which is the natural
+    answer to "the early choices decide everything": 2021 at width 800, and nothing at all
+    within the budget at width 200 or 3000. Ranking that way walks into states that cannot
+    be completed; the dive's depth-first commitment plus cost pruning is far stronger.
 1334 is a strong local optimum reached in seconds; the remaining budget goes to CP-SAT,
 warm-started and bounded by it, which can only confirm or improve, and which is also what
 handles base constraints when an instance has them.

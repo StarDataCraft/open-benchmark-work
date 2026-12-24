@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADMET Blind Challenge — Model Report</title>
+<meta name="claude:search" content="Model report for a blinded ADMET property prediction challenge: four regression endpoints scored by relative absolute error and a three-class hERG classifier scored by Matthews correlation. Explains a distance-matched cross-validation built to reproduce the test set's separation in chemical space, why an L1 objective matches the metric, logit transforms for bounded endpoints, and a negative result where adding censored measurements hurt. A technical write-up with result tables, like a methods section or a competition solution report.">
+<style>
+:root{--bg:#fbfaf8;--fg:#1b1b1a;--mut:#5f5e5a;--line:#e0ddd6;--acc:#7a4a1f;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#17171a;--fg:#e9e8e4;--mut:#a3a19b;--line:#33332f;--acc:#d6a06a;--card:#1f1f22}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 Georgia,"Iowan Old Style",serif;-webkit-text-size-adjust:100%}
+main{max-width:46rem;margin:0 auto;padding:3rem 1.25rem 5rem}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 .4rem;letter-spacing:-.01em}
+h2{font-size:1.25rem;margin:2.8rem 0 .8rem;padding-top:1.4rem;border-top:1px solid var(--line);letter-spacing:-.005em}
+p{margin:0 0 1rem}
+code{font:.875em ui-monospace,Menlo,Consolas,monospace;background:var(--card);border:1px solid var(--line);border-radius:3px;padding:.05em .3em}
+strong{font-weight:700}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.sub{color:var(--mut);font-size:.95rem;margin:0 0 2rem}
+.sub b{color:var(--fg);font-weight:700}
+</style>
+<h1>Phare Bio ADMET Blind Challenge — Model Report</h1>
+<p class="sub"><b>Submitted</b> 2026-12-23 · <b>Tracks</b> Regression (4 endpoints) + Classification (hERG_Tier) · <b>Alias</b> Cluster-Matched L1</p>
+
+<style>
+table{border-collapse:collapse;width:100%;margin:0 0 1.4rem;font:14.5px/1.5 ui-sans-serif,system-ui,sans-serif}
+caption{caption-side:top;text-align:left;color:var(--mut);font:italic 14px/1.5 Georgia,serif;padding-bottom:.45rem}
+th,td{padding:.42rem .6rem;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+thead th{color:var(--mut);font-weight:600;border-bottom:1.5px solid var(--line)}
+tbody tr:last-child td{border-bottom:none}
+.tot td{font-weight:700;background:var(--card)}
+.win{color:var(--acc);font-weight:700}
+</style>
+
+<h2>Summary</h2>
+<table>
+<caption>Scores under the distance-matched cross-validation described below.</caption>
+<thead><tr><th>Endpoint</th><th>Scored on</th><th>Metric</th><th>CV score</th></tr></thead>
+<tbody>
+<tr><td>HLM_CLint</td><td>log10</td><td>RAE</td><td>0.8563</td></tr>
+<tr><td>MDCK-MDR1_Papp</td><td>log10</td><td>RAE</td><td>0.7352</td></tr>
+<tr><td>PPB_fu</td><td>log10</td><td>RAE</td><td>0.5752</td></tr>
+<tr><td>RPTEC_Cytotoxicity</td><td>linear</td><td>RAE</td><td>0.8454</td></tr>
+<tr class="tot"><td>Macro average</td><td></td><td>MA-RAE</td><td>0.7530</td></tr>
+<tr><td>hERG_Tier</td><td>3-class</td><td>MCC</td><td>0.4956</td></tr>
+</tbody></table>
+<p>Reference points under the same cross-validation: predicting the training median gives
+MA-RAE 0.9464; an untuned LightGBM with the default squared-error objective gives 0.7842.</p>
+
+<h2>1. The validation design is the main result</h2>
+<p>The blinded test set is <strong>not</strong> a random split of the same chemical space. Measured as
+maximum Morgan-r2 Tanimoto similarity from each test compound to its nearest training compound:</p>
+<table>
+<thead><tr><th></th><th>mean</th><th>median</th><th>share &lt; 0.4</th><th>share ≥ 0.9</th></tr></thead>
+<tbody>
+<tr><td>Test to train (real)</td><td>0.393</td><td>0.375</td><td>57.8%</td><td>0.0%</td></tr>
+<tr><td>Train to train (leave-one-out)</td><td>0.537</td><td>0.518</td><td>—</td><td>2.4%</td></tr>
+</tbody></table>
+<p>The test set was deliberately separated in chemical space. A random K-fold split lets a model
+see neighbours at similarity 0.521 on average — far easier than the 0.393 it will actually face —
+so random-CV scores are systematically optimistic, and any choice tuned on them is tuned for the
+wrong problem.</p>
+<p>I therefore built a <strong>distance-matched cross-validation</strong>: average-linkage hierarchical
+clustering on the full 6,509 × 6,509 Tanimoto matrix, cut at distance 0.65, with clusters assigned
+greedily to five balanced folds. It reproduces the real split closely:</p>
+<table>
+<thead><tr><th></th><th>mean</th><th>median</th><th>share &lt; 0.4</th></tr></thead>
+<tbody>
+<tr><td>Target (real test to train)</td><td>0.393</td><td>0.375</td><td>57.8%</td></tr>
+<tr><td class="win">This CV (threshold 0.65)</td><td class="win">0.391</td><td class="win">0.385</td><td class="win">57.7%</td></tr>
+<tr><td>Random K-fold</td><td>0.521</td><td>0.500</td><td>27.5%</td></tr>
+</tbody></table>
+<p>Every decision below was made against this CV. Fold assignment is deterministic given the
+threshold and seed.</p>
+
+<h2>2. Matching the loss to the metric</h2>
+<p>RAE is a <em>relative absolute error</em>, Σ|y − ŷ| / Σ|y − ȳ|. The optimal point prediction is
+therefore the conditional <strong>median</strong>, not the mean. Switching the LightGBM objective from
+squared error to L1 improved every endpoint:</p>
+<table>
+<thead><tr><th>Endpoint</th><th>L2</th><th>L1</th></tr></thead>
+<tbody>
+<tr><td>HLM_CLint</td><td>0.8721</td><td>0.8599</td></tr>
+<tr><td>MDCK-MDR1_Papp</td><td>0.7847</td><td>0.7374</td></tr>
+<tr><td>PPB_fu</td><td>0.6085</td><td>0.5984</td></tr>
+<tr><td>RPTEC_Cytotoxicity</td><td>0.8717</td><td>0.8494</td></tr>
+<tr class="tot"><td>Macro</td><td>0.7842</td><td>0.7613</td></tr>
+</tbody></table>
+
+<h2>3. Target transformations for bounded endpoints</h2>
+<p><code>PPB_fu</code> is a fraction unbound on (0, 1) and <code>RPTEC_Cytotoxicity</code> is a percentage on
+(0, 100). Training on a logit transform respects those bounds; because the scoring transform
+(log10 or identity) is monotone, the back-transformed median is still the quantity being scored.</p>
+<table>
+<thead><tr><th>Endpoint</th><th>Training target</th><th>RAE</th></tr></thead>
+<tbody>
+<tr><td>PPB_fu</td><td>log10</td><td>0.5943</td></tr>
+<tr><td>PPB_fu</td><td class="win">logit</td><td class="win">0.5774</td></tr>
+<tr><td>RPTEC_Cytotoxicity</td><td>linear</td><td>0.8487</td></tr>
+<tr><td>RPTEC_Cytotoxicity</td><td>log10(y+1)</td><td>0.8465</td></tr>
+<tr><td>RPTEC_Cytotoxicity</td><td>sqrt</td><td>0.8471</td></tr>
+<tr><td>RPTEC_Cytotoxicity</td><td class="win">logit(y/100)</td><td class="win">0.8454</td></tr>
+</tbody></table>
+
+<h2>4. A negative result: censored measurements hurt</h2>
+<p>The <code>raw</code> config adds censored readings that the <code>default</code> config drops: +1,628 for
+HLM_CLint, +664 for PPB_fu, +811 for RPTEC_Cytotoxicity, +360 for MDCK-MDR1_Papp. The intuition
+that more data helps is wrong here.</p>
+<p>I implemented EM-style Tobit regression: censored points are initialised at the assay limit, and
+after each fit a left-censored target is updated to min(prediction, limit) and a right-censored one
+to max(prediction, limit). Censored rows were restricted to folds outside the validation fold, so
+cluster separation was preserved.</p>
+<table>
+<thead><tr><th>Endpoint</th><th>uncensored only</th><th>+ censored (EM)</th></tr></thead>
+<tbody>
+<tr><td>HLM_CLint</td><td>0.8599</td><td>0.8746</td></tr>
+<tr><td>MDCK-MDR1_Papp</td><td>0.7374</td><td>0.9918</td></tr>
+<tr><td>PPB_fu</td><td>0.5984</td><td>0.5993</td></tr>
+<tr><td>RPTEC_Cytotoxicity</td><td>0.8494</td><td>0.8510</td></tr>
+<tr class="tot"><td>Macro</td><td>0.7613</td><td>0.8292</td></tr>
+</tbody></table>
+<p>The MDCK collapse shows the mechanism: its 360 left-censored readings sit at log10 Papp = −3.03
+while the measured median is +1.17, so adding them drags the whole prediction surface down. The
+challenge scores only uncensored test measurements, so this is pure bias rather than a
+variance trade-off. Censored data was dropped.</p>
+
+<h2>5. Features and model</h2>
+<p><strong>Features</strong> (3,437 after removing constant and all-missing columns): all RDKit 2D
+descriptors, Morgan count fingerprints at radius 2 (2,048) and radius 3 (1,024), and MACCS keys
+(167). All 9,298 molecules parsed without failure. Full fingerprints beat descriptors-plus-MACCS
+alone at every setting tested (macro 0.7600 against 0.7636), so fingerprints carry signal that
+survives the domain shift.</p>
+<p><strong>Final model</strong>, per endpoint: the mean of three LightGBM L1 regressors — two with 1,800
+trees at learning rate 0.015, 15 leaves, min_child_samples 40, colsample 0.3 (seeds 0 and 1), and
+one with 600 trees at 0.04, 31 leaves, min_child_samples 20, colsample 0.4. Subsample 0.8,
+reg_lambda 1.0 throughout.</p>
+<p>Model-family diversity was tested and largely rejected: a Huber regressor on descriptors reached
+0.9180 on HLM_CLint and diverged on PPB_fu (bounded target), and Tanimoto-kNN medians reached only
+0.8522 at best. A greedy blend kept mostly LightGBM variants.</p>
+<p><strong>Classification:</strong> a three-class LightGBM with per-class probability weights
+(1.0, 0.9, 1.3) tuned on out-of-fold predictions. MCC 0.4956, against 0.4863 for an unweighted
+argmax and 0.4825 for routing a predicted % inhibition through tuned tier cut-offs.
+<code>hERG_Inhibition</code> is training-only and was used only in that comparison, not as a feature.</p>
+
+<h2>6. Reproducibility and compliance</h2>
+<p>Public challenge data only; no external or proprietary training data. Two CPU cores, no GPU;
+the full pipeline takes about 50 minutes. Stack: RDKit 2026.09.3, LightGBM 4.7.0,
+scikit-learn 1.9.1. Both submissions carry predictions for all 2,789 compounds in the blinded
+file's own row order, with no missing or non-finite values, strictly positive values for the three
+log10-scored endpoints, and all three tier classes present.</p>
+
+<h2>7. Known limitations</h2>
+<p>Shrinkage coefficients and the hERG class weights were tuned on out-of-fold predictions, which
+carries mild optimism. Predictions are compressed toward the centre of each distribution — the
+correct behaviour for an absolute-error metric under domain shift, but it means the model will
+under-call genuine extremes. Interim and final ranking is on a hidden compound subset, so the live
+leaderboard score is a noisy proxy and should not be tuned against.</p>
+</main>
+</body>
+</html>
