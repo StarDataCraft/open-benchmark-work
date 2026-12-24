@@ -16,6 +16,38 @@ shipped with the benchmark; below 1.0 beats the reference on a minimisation prob
 | stocksim2026 | joint replenishment of perishables, branching demand | optimal | — | no public reference |
 | wang2019_lmts | last-mile shuttle routing and scheduling | optimal | — | no public reference |
 
+## What the first real submission taught
+
+A six-problem submission to the testing stage scored 0.5091 and placed 845th of 942. The
+per-category breakdown said where the loss was, and it was not solution quality:
+
+| | score | passed |
+|---|---|---|
+| all eight released problems | 0.5091 | 4 of 8 |
+| the four that passed | 0.9784 | — |
+| Scheduling (hoffman1993 alone) | 0.1587 | 0 of 1 |
+| Network Design (barnhart2000 + bodur2017) | 0.4980 | 1 of 2 |
+
+Two of the six submitted solvers were scoring zero on private instances, one of them on
+every single one. Reproducing it locally took one idea: run each solver with a short budget
+instead of 60 s, which is what a larger private instance looks like from the inside.
+
+- `bodur2017` emitted an empty `y` and was rejected outright. The checker needs a shipment
+  for **every** one of the 1500 scenarios, and the second stage was running after the
+  search with whatever time was left, breaking out of the loop when it ran out. It now
+  times one scenario, reserves what all of them will need, and gives only the remainder to
+  the search -- and if the estimate still falls short it ships the rest greedily rather than
+  truncating. A costlier plan still scores; an incomplete one never does. Quality is
+  unchanged at full budget (1.0012) and it is now feasible from an 8 s budget up.
+- `hoffman1993` emitted an empty `selected_rotations`. The dive is the only reliable source
+  of a feasible partition and it was being given 35% of the budget -- 2.5 s at a 10 s
+  budget, just short of the 2.7 s it needs. It now leads on budget and keeps it until it
+  has a cover.
+
+Every solver is now checked for graceful degradation at 6 to 25 s budgets, not just at 60.
+That single test found both failures; neither was visible at the full budget, where both
+problems scored about 1.0.
+
 ## What the work actually turned on
 
 **The budget is the binding constraint, not the model.** The same lesson appeared

@@ -119,7 +119,13 @@ def solve(data, time_limit=None):
     sys.setrecursionlimit(max(2000, 20 * R))
     base = data.get('base_constraints') or []
 
-    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.35 * tl))
+    # The dive is the only reliable source of a feasible partition, so it gets the budget
+    # first and keeps it until it has one. Handing over early scores zero: at a 10 s budget
+    # the earlier 35% split left it 2.5 s, just short of the 2.7 s it needs on the practice
+    # instance, and an empty selected_rotations is rejected outright.
+    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.60 * tl))
+    if dsel is None:
+        dcost, dsel = _dive(cost, cols, R, time.time() + max(1.0, 0.30 * tl))
     if dsel is not None and base and not _base_ok(data, dsel):
         dcost, dsel = None, None                     # the dive ignores base constraints
 
@@ -161,7 +167,7 @@ def solve(data, time_limit=None):
 def fallback(data):
     cost, cols, R = _parts(data)
     sys.setrecursionlimit(max(2000, 20 * R))
-    c, sel = _dive(cost, cols, R, time.time() + 10.0)
+    c, sel = _dive(cost, cols, R, time.time() + 20.0)
     if sel is None:
         return {'objective_value': float('inf'), 'selected_rotations': [],
                 'variable_values': {str(j): 0.0 for j in range(len(cols))}}
