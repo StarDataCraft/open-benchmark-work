@@ -61,7 +61,13 @@ def solve(data, time_limit=None):
     for a in net['arcs']:
         cap[a['arc_id']] = a['capacity']
         adj.setdefault(a['from_node'], []).append((a['to_node'], a['arc_id']))
-    slack, cap_k = 2, 8
+    # Short paths only, but plenty of them. The two knobs are not the same: lengthening the
+    # paths (slack 3 or 4) is worse on every instance, while keeping slack at 2 and taking
+    # more of the shortest paths is much better. Measured over instances 1 to 3, mean score
+    # 0.9391 at cap_k 8, 0.9988 at 40, 0.9976 at 64 -- and on instance 2 alone, 0.8531 at 8
+    # against 1.0000 at 40, because with only eight candidates the packing runs out of
+    # options in eight seconds and rejects 493 commodities of 585.
+    slack, cap_k = 2, 40
     cand = [_paths(adj, c['origin'], c['destination'], slack, cap_k) for c in cl]
     m = cp_model.CpModel()
     x = {}

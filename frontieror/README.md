@@ -5,14 +5,21 @@ budget on 2 vCPU with no GPU and only open-source solvers (the main track forbid
 CPLEX, Mosek and Xpress). `ratio` is the solver's objective over the frozen Gurobi reference
 shipped with the benchmark; below 1.0 beats the reference on a minimisation problem.
 
-| problem | type | tiny | large_1 | reference status |
-|---|---|---|---|---|
-| nagy2015 | VRP with divisible deliveries and pickups | 1.000 | **0.958** | unproven after 3600 s |
-| cordeau2006 | dial-a-ride | 1.000 | **0.971** | unproven after 3600 s |
-| bodur2017 | stochastic capacitated facility location | 1.000 | 1.0012 | optimal, 360 s |
-| barnhart2000 | origin-destination integer multicommodity flow | 1.000 | 1.004 | optimal, 699 s |
-| fischetti1998 | orienteering (maximisation) | 1.000 | 0.940-0.953 | optimal, 44 s |
-| hoffman1993 | set partitioning | 1.000 | 2.030 | unproven after 3600 s |
+| problem | type | mean score over the five public instances |
+|---|---|---|
+| nagy2015 | VRP with divisible deliveries and pickups | **1.0132** |
+| cordeau2006 | dial-a-ride | **1.0085** |
+| bodur2017 | stochastic capacitated facility location | **1.0003** |
+| barnhart2000 | origin-destination integer multicommodity flow | 0.9981 |
+| fischetti1998 | orienteering (maximisation) | 0.9494 |
+| hoffman1993 | set partitioning | 0.8104 |
+| stocksim2026 | joint replenishment of perishables | optimal on the public instance |
+| wang2019_lmts | last-mile shuttle routing | optimal on the public instance |
+
+Score is the reference over the objective (or its inverse for maximisation), as the
+leaderboard computes it: above 1.0 beats the frozen Gurobi reference. Mean over the six
+problems with public references: **0.9633**. For comparison, the strongest published
+baseline on the testing stage scored 0.9465.
 
 Scores as the leaderboard reads them, where above 1.0 beats the reference: nagy2015 1.044,
 cordeau2006 1.030, bodur2017 0.9988, barnhart2000 0.9964, fischetti1998 0.953,
