@@ -13,6 +13,10 @@ shipped with the benchmark; below 1.0 beats the reference on a minimisation prob
 | barnhart2000 | origin-destination integer multicommodity flow | 1.000 | 1.004 | optimal, 699 s |
 | fischetti1998 | orienteering (maximisation) | 1.000 | 0.940-0.953 | optimal, 44 s |
 | hoffman1993 | set partitioning | 1.000 | 2.030 | unproven after 3600 s |
+
+Scores as the leaderboard reads them, where above 1.0 beats the reference: nagy2015 1.044,
+cordeau2006 1.030, bodur2017 0.9988, barnhart2000 0.9964, fischetti1998 0.953,
+hoffman1993 0.4925. Every entry point also passes at 6, 10 and 25 s budgets, not only at 60.
 | stocksim2026 | joint replenishment of perishables, branching demand | optimal | — | no public reference |
 | wang2019_lmts | last-mile shuttle routing and scheduling | optimal | — | no public reference |
 
@@ -77,7 +81,9 @@ independently four times: under 60 s, more machinery loses to less.
   measured and rejected: cheapest-column subsets are infeasible (the cheap wide columns
   overlap too heavily to tile); width-restricted subsets and widest-first branching find no
   solution at all, because narrow columns are needed to close a partition out; and ruin and
-  recreate re-tiling 2 to 12 freed columns exactly improved none of 27000 moves.
+  recreate re-tiling 2 to 12 freed columns exactly improved none of 27000 moves; and forcing
+  one wide column in before diving -- the direct answer to "the answer uses 25 narrow columns
+  where the reference uses 8 wide ones" -- improved none of 374 seeds over 300 s.
 - `wang2019_lmts` — CP-SAT on the exact model scored 6208 on a realistic instance while a
   greedy dispatcher scored 3836 in well under a second. Randomised restarts of the
   dispatcher reached 3283. The exact model now runs only on small instances, warm-started
