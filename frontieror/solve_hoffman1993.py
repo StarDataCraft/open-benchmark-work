@@ -1,32 +1,55 @@
 """Set partitioning (airline crew rotations): cover every flight leg exactly once.
 
-What the instance turned out to be: 100 rows, 15000 columns about 12 rows wide, costs 1
-to 200 -- and an LP bound of 11.75 against a reference of 657. That 56x integrality gap is
-real, not a mistake: some columns cost 1 while covering 22 rows, so the LP tiles the rows
-fractionally for almost nothing while an exact partition cannot. The gap is why the
-reference run was still unproven after an hour, and it rules out every bounded method.
-A per-row admissible bound is weaker than the LP, so it prunes nothing either.
+Feasibility, not cost, is what binds, and what makes an instance hard is **density**. Over
+the five public instances, columns average 1.2 to 34.4 rows wide, and no single method
+covers that range:
 
-Feasibility, not cost, is the binding difficulty. CP-SAT spends essentially the whole
-budget just reaching a first exact partition -- nothing at all after 25 s, about 1600 after
-55 s. A bitmask depth-first exact cover with most-constrained-row branching and
-cheapest-per-row ordering reaches 1334 in under three seconds, and that is what leads here.
+| density | 1.2% | 4.5% | 12.5% | 21.6% | 34.4% |
+|---|---|---|---|---|---|
+| bitmask dive | 245 | 370 | 1334 | no cover | no cover |
+| randomised greedy | 6673 | 2042 | 2755 | 331 | 180 |
+| reference (an hour of Gurobi) | 229 | 207 | 657 | 331 | 180 |
 
-Measured and rejected, all on the large instance:
+So three methods run, each taking the share of the budget it needs:
+
+- the **dive**, a depth-first exact cover with most-constrained-row branching and
+  cheapest-per-row ordering. It reaches its first cover in about three seconds where CP-SAT
+  finds nothing at all in 25 s, and it is the only method that works below 20% density. It
+  takes the largest share, and nearly all of it at a small budget.
+- the **randomised greedy**, which picks among the fitting columns at random. Above 20%
+  density the dive dead-ends every time, because wide columns overlap and a cost-ordered
+  search always paints itself into a corner; choosing at random finds covers there in under
+  a second and reaches the reference exactly on both dense instances. Ordering its
+  candidates by cost per row -- the very thing that makes the dive work -- makes it fail on
+  exactly the instances it exists for.
+- **CP-SAT**, which is what closes the sparse end: it proves instance 2 optimal at 229 where
+  both constructions stop at 245. Adding the greedy without reserving CP-SAT a share quietly
+  cost that instance 1.0000 to 0.9347, which is why the split is explicit.
+
+CP-SAT also handles the base constraints, and so does the dive: the weights are positive, so
+a partial total above an upper bound can never come back down, which prunes.
+
+The 56x integrality gap on the 12.5% instance is real, not an error: some columns cost 1
+while covering 22 rows, so the LP tiles the rows fractionally for almost nothing while an
+exact partition cannot. A per-row admissible bound is weaker than the LP, so no bounded
+method applies there.
+
+Measured and rejected on the medium-density instances, where 0.49 and 0.56 still stand:
   - restricting to the cheapest columns by cost per row: infeasible, the cheap wide columns
     overlap too heavily to tile (400, 1200 and 4000 column subsets all infeasible);
   - restricting to wide columns (size >= 6, 8, 10, 12, 14): no solution found at all --
-    narrow columns are needed to close out a partition;
+    narrow columns are needed to close a partition out;
   - branching widest-first instead of cheapest-per-row: no solution found at all;
   - ruin and recreate re-tiling 2 to 12 freed columns exactly: 27000 moves, zero improved;
   - randomised restarts sharing the incumbent bound: 10 dives, none beat the first;
-  - beam search over partial covers, ranked by cost per row covered, which is the natural
-    answer to "the early choices decide everything": 2021 at width 800, and nothing at all
-    within the budget at width 200 or 3000. Ranking that way walks into states that cannot
-    be completed; the dive's depth-first commitment plus cost pruning is far stronger.
-1334 is a strong local optimum reached in seconds; the remaining budget goes to CP-SAT,
-warm-started and bounded by it, which can only confirm or improve, and which is also what
-handles base constraints when an instance has them.
+  - beam search over partial covers ranked by cost per row covered: 2021 at width 800 and
+    nothing at all at widths 200 or 3000, because that ranking walks into states that cannot
+    be completed;
+  - seeding the dive with one wide column and diving on the remainder, the direct answer to
+    "25 narrow columns where the reference uses 8 wide ones": 374 seeds, none improved;
+  - pooling the columns of many greedy covers and solving that restricted problem exactly:
+    the greedy's covers are poor at medium density and the pool inherits it, so CP-SAT over
+    1269 pooled columns returns 1674 against the dive's 370.
 """
 import random
 import sys
