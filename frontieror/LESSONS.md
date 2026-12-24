@@ -67,6 +67,35 @@ base totals satisfy them.
 **Rule.** Before trusting a solver, diff the schema against the instance you tested on, and
 build a synthetic instance for every field the public one leaves empty.
 
+## 3c. Use every public instance, not the first one
+
+The benchmark dataset carries five large instances per problem with frozen references; the
+challenge site publishes only the tiny one, and the fetch script had taken only the first
+large one. Every tuning decision had therefore been validated on a single sample, and three
+of six solvers were much worse than they looked:
+
+| problem | on instance 1 | mean over all five, before | after |
+|---|---|---|---|
+| set partitioning | 0.4925 | 0.5104, failing outright on two | 0.8104 |
+| VRP | 1.0440 | 0.9604 | 1.0137 |
+| multicommodity flow | 0.9964 | 0.9604 | 0.9981 |
+
+Each failure was a decision that happened to be right on instance 1 alone:
+
+- Set partitioning fails at high density, where the dive finds no cover at all. A randomised
+  greedy finds one in under a second there and reaches the reference exactly -- but only if
+  it picks at random; ordering candidates by cost per row, which is what makes the dive
+  work, makes it fail on exactly those instances.
+- The VRP carried an invented constraint, all deliveries before all pickups, checked on the
+  one instance where it costs nothing (13397 against 13413). The real rule is far narrower:
+  no arc from a customer's backhaul node straight to its own linehaul node.
+- The multicommodity flow had the right knob turned the wrong way. Lengthening candidate
+  paths is worse everywhere, which had been measured; taking *more of the shortest* paths is
+  much better, which had not. Eight candidates per commodity against forty: 0.9391 to 0.9988.
+
+`evalall.sh` runs one problem over every public instance and scores each against its
+reference. Run it before believing any tuning result.
+
 ## 4. Under a tight budget, less machinery wins
 
 Measured independently, seven times:

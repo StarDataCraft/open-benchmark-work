@@ -234,16 +234,27 @@ def solve(data, time_limit=None):
     # run past the limit scores zero however good its answer. At a 6 s limit that leaves the
     # dive 2.8 s, just under the ~3 s it needs on the hardest public instance -- which is the
     # honest outcome, not something to buy with an overrun.
-    dcost, dsel = _dive(cost, cols, R, t0 + 0.55 * tl, base, stall=max(3.0, 0.15 * tl))
-    gcost, gsel = _greedy(cost, cols, R, t0 + 0.85 * tl, base,
+    # The dive needs the larger share: it takes about 3 s of continuous search to reach its
+    # first cover, while the greedy finds one in under a second on the instances it is for.
+    # Three things that each win somewhere, so each gets a share. The dive takes the
+    # largest: it needs about 3 s of continuous search for its first cover. The greedy needs
+    # under a second on the dense instances it exists for. CP-SAT is the one that closes
+    # sparse instances -- it proved instance 2 optimal at 229 where the constructions stop
+    # at 245 -- so it must not be crowded out, which is what happened when the greedy was
+    # first added and that instance fell from 1.0000 to 0.9347.
+    # The split has to follow the budget. Below about 20 s the only question is whether an
+    # answer exists at all, and only the dive produces one quickly, so it takes nearly
+    # everything. Above that there is room for all three, and CP-SAT earns its share.
+    small = tl < 20.0
+    d_share, g_share = (0.85, 0.97) if small else (0.45, 0.62)
+    dcost, dsel = _dive(cost, cols, R, t0 + d_share * tl, base, stall=max(4.0, 0.25 * tl))
+    gcost, gsel = _greedy(cost, cols, R, t0 + g_share * tl, base,
                           limit=dcost if dsel is not None else float('inf'))
     if gsel is not None and (dsel is None or gcost < dcost):
         dcost, dsel = gcost, gsel
-    if tl - (time.time() - t0) > 3.0:                 # spend what is left on more restarts
-        g2c, g2s = _greedy(cost, cols, R, t0 + 0.93 * tl, base,
-                           limit=dcost if dsel is not None else float('inf'), seed=99)
-        if g2s is not None and (dsel is None or g2c < dcost):
-            dcost, dsel = g2c, g2s
+    if dsel is None and not small and tl - (time.time() - t0) > 3.0:
+        g2c, g2s = _greedy(cost, cols, R, t0 + 0.80 * tl, base, seed=99)
+        if g2s is not None: dcost, dsel = g2c, g2s
 
     # Building a model over 15000 columns costs a second or two whatever the solve time,
     # which at a small budget is the difference between finishing and overrunning. CP-SAT
@@ -281,8 +292,7 @@ def solve(data, time_limit=None):
     # CP-SAT follows the dive only to confirm or improve on it, and measured over 40 s with
     # the dive's bound and hint it never improved. Cap its slice: the unused time is worth
     # more on the tie-break than a search that has not paid once.
-    left = tl - (time.time() - t0) - 1.0
-    s.parameters.max_time_in_seconds = max(1.0, min(left, 0.25 * tl) if dsel is not None else left)
+    s.parameters.max_time_in_seconds = max(1.0, tl - (time.time() - t0) - 1.0)
     s.parameters.num_search_workers = 2
     st = s.Solve(m)
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
