@@ -44,6 +44,29 @@ than required.
 **Rule.** Get the checker, transcribe it, and validate the solver against it offline.
 Re-read the statement for constraints you have added that it never asked for.
 
+## 3b. Audit the fields the public instance never exercises
+
+The public instance is one sample, and anything optional in the schema may be absent from it
+and present in the private ones. Diffing each problem's `instance_schema.json` against its
+public instance took minutes and found one unexercised field in eight problems --
+`hoffman1993`'s `base_constraints`, null in public.
+
+It was being read with field names that do not exist (`rotation_indices`, `weights`) against
+a structure that is a dict of `D_matrix.rows`, `lower_bounds_d1` and `upper_bounds_d2`. On
+any instance that has them the solver would have raised, fallen back to an answer that
+ignores them, and been rejected. Nothing in the public instance could ever catch it, and the
+category score was 0.1587 with 0 of 1 passed.
+
+The constraints are now parsed properly, enforced inside the dive (positive weights mean a
+partial total above an upper bound can never come back down, so it prunes) and in CP-SAT,
+and gated on the same `has_base_constraints` flag the checker gates on. Verified on two
+synthetic instances: with loose bounds the solver still returns the unconstrained optimum of
+1334, and with bounds tight enough to exclude it, it returns a different cover at 2132 whose
+base totals satisfy them.
+
+**Rule.** Before trusting a solver, diff the schema against the instance you tested on, and
+build a synthetic instance for every field the public one leaves empty.
+
 ## 4. Under a tight budget, less machinery wins
 
 Measured independently, seven times:

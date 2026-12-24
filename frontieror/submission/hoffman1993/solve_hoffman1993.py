@@ -41,8 +41,27 @@ def _parts(data):
     return cost, cols, data['dimensions']['num_rows']
 
 
-def _dive(cost, cols, R, deadline):
-    """Depth-first exact cover: most-constrained row first, cheapest cost-per-row inside it."""
+def _base_parts(data):
+    """Parse the base constraints. They are a dict, not a list, and the weights live in
+    D_matrix.rows -- an earlier version guessed field names that do not exist, which on any
+    instance that has them meant the constraints were silently dropped and the answer
+    rejected. The public instance has none, so nothing caught it."""
+    # Gate on the same flag the checker gates on, so nothing is enforced that it ignores.
+    if not data.get('has_base_constraints', False): return None
+    bc = data.get('base_constraints')
+    if not isinstance(bc, dict): return None
+    rows = (bc.get('D_matrix') or {}).get('rows')
+    lo = bc.get('lower_bounds_d1'); hi = bc.get('upper_bounds_d2')
+    if not rows or lo is None or hi is None: return None
+    return [list(map(float, r)) for r in rows], list(map(float, lo)), list(map(float, hi))
+
+
+def _dive(cost, cols, R, deadline, base=None):
+    """Depth-first exact cover: most-constrained row first, cheapest cost-per-row inside it.
+
+    With base constraints, a cover is accepted only when every base's weighted total lies
+    between its bounds. The weights are positive, so a partial total above an upper bound
+    can never come back down: that prunes."""
     n = len(cols)
     mask = [0] * n
     for j, x in enumerate(cols):
@@ -59,11 +78,17 @@ def _dive(cost, cols, R, deadline):
         if not by[i]: return None, None
     FULL = (1 << R) - 1
     best = [float('inf'), None]
+    D = lo = hi = None
+    if base is not None:
+        D, lo, hi = base
+    nb = 0 if D is None else len(D)
+    tot = [0.0] * nb
 
     def rec(rem, acc):
         if time.time() > deadline: return True
         if rem == 0:
-            if acc < best[0]: best[0] = acc; best[1] = list(sel)
+            if acc < best[0] and all(lo[b] - 1e-9 <= tot[b] <= hi[b] + 1e-9 for b in range(nb)):
+                best[0] = acc; best[1] = list(sel)
             return False
         # most-constrained row, counting with an early exit so no full list is built
         brow, bn = -1, 1 << 30
@@ -83,9 +108,18 @@ def _dive(cost, cols, R, deadline):
         for j in by[brow]:
             if mask[j] & ~rem: continue
             if acc + cost[j] >= best[0]: continue
+            over = False
+            for b in range(nb):
+                tot[b] += D[b][j]
+                if tot[b] > hi[b] + 1e-9: over = True
+            if over:
+                for b in range(nb): tot[b] -= D[b][j]
+                continue
             sel.append(j)
-            if rec(rem & ~mask[j], acc + cost[j]): sel.pop(); return True
+            stop = rec(rem & ~mask[j], acc + cost[j])
             sel.pop()
+            for b in range(nb): tot[b] -= D[b][j]
+            if stop: return True
         return False
 
     sel = []
@@ -94,13 +128,12 @@ def _dive(cost, cols, R, deadline):
 
 
 def _base_ok(data, sel):
-    for bc in data.get('base_constraints') or []:
-        idx = bc.get('rotation_indices') or bc.get('columns') or []
-        w = bc.get('weights') or [1] * len(idx)
-        s = set(sel)
-        v = sum(wi for wi, j in zip(w, idx) if j in s)
-        if bc.get('lower_bound') is not None and v < bc['lower_bound'] - 1e-9: return False
-        if bc.get('upper_bound') is not None and v > bc['upper_bound'] + 1e-9: return False
+    parts = _base_parts(data)
+    if parts is None: return True
+    D, lo, hi = parts
+    for b in range(len(D)):
+        v = sum(D[b][j] for j in sel)
+        if v < lo[b] - 1e-9 or v > hi[b] + 1e-9: return False
     return True
 
 
@@ -117,7 +150,7 @@ def solve(data, time_limit=None):
     cost, cols, R = _parts(data)
     n = len(cols)
     sys.setrecursionlimit(max(2000, 20 * R))
-    base = data.get('base_constraints') or []
+    base = _base_parts(data)
 
     # The dive is the only reliable source of a feasible partition, so it gets the budget
     # first and keeps it until it has one. Handing over early scores zero: at a 10 s budget
@@ -125,9 +158,7 @@ def solve(data, time_limit=None):
     # instance, and an empty selected_rotations is rejected outright.
     # One dive, not two: each call restarts from scratch, so a 2 s attempt followed by a
     # 1 s attempt never reaches the ~2.7 s of continuous search the first cover needs.
-    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.70 * tl))
-    if dsel is not None and base and not _base_ok(data, dsel):
-        dcost, dsel = None, None                     # the dive ignores base constraints
+    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.70 * tl), base)
 
     m = cp_model.CpModel()
     x = [m.NewBoolVar(f'x{j}') for j in range(n)]
@@ -139,12 +170,12 @@ def solve(data, time_limit=None):
             return {'objective_value': float('inf'), 'selected_rotations': [],
                     'variable_values': {str(j): 0.0 for j in range(n)}}
         m.AddExactlyOne(rows[r])
-    for bc in base:
-        idx = bc.get('rotation_indices') or bc.get('columns') or []
-        w = bc.get('weights') or [1] * len(idx)
-        expr = sum(int(round(wi * 1000)) * x[j] for wi, j in zip(w, idx))
-        if bc.get('lower_bound') is not None: m.Add(expr >= int(round(bc['lower_bound'] * 1000)))
-        if bc.get('upper_bound') is not None: m.Add(expr <= int(round(bc['upper_bound'] * 1000)))
+    if base is not None:
+        D, lo, hi = base
+        for b in range(len(D)):
+            expr = sum(int(round(D[b][j] * 1000)) * x[j] for j in range(n) if D[b][j])
+            m.Add(expr >= int(round(lo[b] * 1000)))
+            m.Add(expr <= int(round(hi[b] * 1000)))
     scale = 1 if np.allclose(cost, np.round(cost)) else 1000
     obj = sum(int(round(cost[j] * scale)) * x[j] for j in range(n))
     m.Minimize(obj)
@@ -167,7 +198,7 @@ def solve(data, time_limit=None):
 def fallback(data):
     cost, cols, R = _parts(data)
     sys.setrecursionlimit(max(2000, 20 * R))
-    c, sel = _dive(cost, cols, R, time.time() + 20.0)
+    c, sel = _dive(cost, cols, R, time.time() + 20.0, _base_parts(data))
     if sel is None:
         return {'objective_value': float('inf'), 'selected_rotations': [],
                 'variable_values': {str(j): 0.0 for j in range(len(cols))}}
