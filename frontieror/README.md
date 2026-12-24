@@ -12,7 +12,7 @@ shipped with the benchmark; below 1.0 beats the reference on a minimisation prob
 | bodur2017 | stochastic capacitated facility location | 1.000 | 1.0012 | optimal, 360 s |
 | barnhart2000 | origin-destination integer multicommodity flow | 1.000 | 1.004 | optimal, 699 s |
 | fischetti1998 | orienteering (maximisation) | 1.000 | 0.953 | optimal, 44 s |
-| hoffman1993 | set partitioning | 1.000 | 2.44 | unproven after 3600 s |
+| hoffman1993 | set partitioning | 1.000 | 2.030 | unproven after 3600 s |
 | stocksim2026 | joint replenishment of perishables, branching demand | optimal | — | no public reference |
 | wang2019_lmts | last-mile shuttle routing and scheduling | optimal | — | no public reference |
 
@@ -26,10 +26,17 @@ independently four times: under 60 s, more machinery loses to less.
 - `fischetti1998` — plain iterated local search (0.955) beat Or-opt (0.933), targeted
   removal (0.929) and restarts (0.938). Chunking the run restarted the search each chunk
   and cost 1.7%; calibrating a rate and making one long run fixed it.
-- `hoffman1993` — the LP bound is 11.75 against a reference of 657, a 56x integrality gap
-  that rules out every LP-guided method: 179 consecutive LP dives failed to reach a cover,
-  HiGHS found nothing feasible in 55 s, exact-cover DFS reached 1764. Plain CP-SAT over the
-  full model was the best of them at 2.44.
+- `hoffman1993` — the LP bound is 11.75 against a reference of 657. The 56x integrality gap
+  is real, not an error: some columns cost 1 while covering 22 rows, so the LP tiles the
+  rows fractionally for almost nothing while an exact partition cannot. It rules out every
+  bounded method (a per-row admissible bound is weaker than the LP, so it prunes nothing).
+  Feasibility, not cost, is the binding difficulty: CP-SAT finds nothing at all in 25 s and
+  about 1600 in 55 s, while a bitmask exact-cover dive with most-constrained-row branching
+  reaches 1334 in under three seconds -- ratio 2.030, against 2.44 for CP-SAT. Also
+  measured and rejected: cheapest-column subsets are infeasible (the cheap wide columns
+  overlap too heavily to tile); width-restricted subsets and widest-first branching find no
+  solution at all, because narrow columns are needed to close a partition out; and ruin and
+  recreate re-tiling 2 to 12 freed columns exactly improved none of 27000 moves.
 - `wang2019_lmts` — CP-SAT on the exact model scored 6208 on a realistic instance while a
   greedy dispatcher scored 3836 in well under a second. Randomised restarts of the
   dispatcher reached 3283. The exact model now runs only on small instances, warm-started
