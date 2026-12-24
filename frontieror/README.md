@@ -7,7 +7,7 @@ shipped with the benchmark; below 1.0 beats the reference on a minimisation prob
 
 | problem | type | mean score over the five public instances |
 |---|---|---|
-| nagy2015 | VRP with divisible deliveries and pickups | **1.0132** |
+| nagy2015 | VRP with divisible deliveries and pickups | **1.0137** |
 | cordeau2006 | dial-a-ride | **1.0085** |
 | bodur2017 | stochastic capacitated facility location | **1.0003** |
 | barnhart2000 | origin-destination integer multicommodity flow | 0.9981 |
