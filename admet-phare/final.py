@@ -17,6 +17,12 @@ TF={'HLM_CLint':(lambda y:np.log10(y), lambda p:10**p),
     'PPB_fu':(lambda y:logit(y,1.0), lambda p:np.clip(ilogit(p,1.0),1e-6,0.9999)),
     'RPTEC_Cytotoxicity':(lambda y:logit(y,100.0), lambda p:np.clip(ilogit(p,100.0),1e-6,99.99))}
 MODELS=[(E,0),(E,1),(A,0)]
+# An L1-trained ensemble predicts the conditional median and, on a logit target, comes out
+# compressed toward the centre: stretching it back about the training median is worth 1.4%
+# on PPB_fu. The coefficient is stable across folds (1.125-1.175) and the gain survives
+# nested selection -- s chosen on four folds, scored on the fifth: 0.5752 -> 0.5673.
+# The same test says no for the other three endpoints, so they are left alone.
+EXPAND={'PPB_fu':1.15}
 def predict_set(Xa,ya,Xb):
     acc=np.zeros(len(Xb))
     for prm,s in MODELS: acc+=lgb.LGBMRegressor(**prm,random_state=s).fit(Xa,ya).predict(Xb)
@@ -28,9 +34,13 @@ for ep in REG:
     t0=time.time(); p=np.zeros(len(yl))
     for f in range(5):
         v=fi==f; p[v]=predict_set(Xi[~v],yt[~v],Xi[v])
+    sx=EXPAND.get(ep,1.0); ctr=np.median(yt)
+    if sx!=1.0: p=ctr+sx*(p-ctr)
     plin=i_(p); r=rae(ys,to_scored(np.clip(plin,1e-9,None),ep))
     report[ep]=float(r); print(f'{ep:20s} final CV RAE={r:.4f}  ({time.time()-t0:.0f}s)',flush=True)
-    preds[ep]=i_(predict_set(Xi,yt,XTE))
+    pt=predict_set(Xi,yt,XTE)
+    if sx!=1.0: pt=ctr+sx*(pt-ctr)
+    preds[ep]=i_(pt)
 print('FINAL MA-RAE = %.4f'%np.mean(list(report.values())),flush=True)
 # ---- classification
 y=tr.hERG_Tier.values; m=~np.isnan(y); Y=y[m].astype(int); Xi=XTR[m]; fi=fold[m]

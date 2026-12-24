@@ -8,9 +8,9 @@
 |---|---|---|---|
 | HLM_CLint | log10 | RAE | 0.8563 |
 | MDCK-MDR1_Papp | log10 | RAE | 0.7352 |
-| PPB_fu | log10 | RAE | 0.5752 |
+| PPB_fu | log10 | RAE | 0.5663 |
 | RPTEC_Cytotoxicity | linear | RAE | 0.8454 |
-| **Macro average** | | **MA-RAE** | **0.7530** |
+| **Macro average** | | **MA-RAE** | **0.7508** |
 | hERG_Tier | 3-class | MCC | 0.4956 |
 
 Reference points under the same cross-validation: predicting the training median gives
@@ -75,6 +75,25 @@ quantity being scored.
 | RPTEC_Cytotoxicity | sqrt | 0.8471 |
 | RPTEC_Cytotoxicity | **logit(y/100)** | **0.8454** |
 
+## 3b. The predictions come out too compressed, not too spread
+
+An L1 objective fits the conditional median, and on a logit target the fitted ensemble
+comes out compressed toward the centre. Stretching it back about the training median,
+p -> c + s(p - c), is worth 1.4% on `PPB_fu`:
+
+| s | 0.95 | 1.00 | 1.05 | 1.10 | 1.15 | 1.20 |
+|---|---|---|---|---|---|---|
+| PPB_fu RAE | 0.5831 | 0.5752 | 0.5724 | 0.5701 | **0.5663** | 0.5672 |
+
+The coefficient is well determined: choosing it on four folds and scoring on the fifth
+picks 1.125 to 1.175 every time and still gives 0.5673, so the gain survives honest
+selection rather than coming from tuning on the same data.
+
+The same test says no for the other three endpoints -- `MDCK-MDR1_Papp` and
+`RPTEC_Cytotoxicity` come out slightly worse under nested selection -- so only `PPB_fu` is
+stretched. This corrects the direction stated in an earlier version of this report: the
+model is not over-confident at the extremes, it is under-confident.
+
 ## 4. A negative result: censored measurements hurt
 
 The `raw` config adds censored readings that the `default` config drops: +1,628 for
@@ -98,6 +117,19 @@ The MDCK collapse shows the mechanism: its 360 left-censored readings sit at log
 = -3.03 while the measured median is +1.17, so adding them drags the whole prediction
 surface down. The challenge scores only uncensored test measurements, so this is pure
 bias rather than a variance trade-off. Censored data was dropped.
+
+## 4b. Two more things that did not work
+
+**Weighting training compounds by how isolated they are.** The test set sits in sparse
+regions of chemical space, so upweighting training compounds in small clusters should move
+the training distribution toward it. It does the opposite: macro 0.7552 at weight 1,
+0.7565 at exponent 0.25, 0.7609 at 0.5, monotonically worse. Under domain shift the model
+needs all the data it can get, and downweighting dense regions throws away real signal.
+
+**Three more fingerprint families.** Adding atom-pair, topological torsion and RDKit
+path-based fingerprints (+4,900 columns) moved the macro from 0.7552 to 0.7545 while
+tripling training time. Three of four endpoints improved by about 0.002 each. That is
+below the noise the hidden scoring subset will add, and not worth the cost.
 
 ## 5. Features and model
 
@@ -132,9 +164,9 @@ values for the three log10-scored endpoints, and all three tier classes present.
 
 ## 7. Known limitations
 
-Shrinkage coefficients and the hERG class weights were tuned on out-of-fold predictions,
-which carries mild optimism. Predictions are compressed toward the centre of each
-distribution — the correct behaviour for an absolute-error metric under domain shift, but
-it means the model will under-call genuine extremes. Interim and final ranking is on a
+The hERG class weights and the `PPB_fu` expansion coefficient were chosen on out-of-fold
+predictions, which carries mild optimism; the expansion was re-checked by nested selection
+and survives it. The three endpoints left unstretched will still under-call genuine
+extremes, which is the right trade for an absolute-error metric but a real limitation. Interim and final ranking is on a
 hidden compound subset, so the live leaderboard score is a noisy proxy and should not be
 tuned against.
