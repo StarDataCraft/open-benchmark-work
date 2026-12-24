@@ -25,7 +25,12 @@ independently four times: under 60 s, more machinery loses to less.
   at slack 4 / 90 s.
 - `fischetti1998` — plain iterated local search (0.955) beat Or-opt (0.933), targeted
   removal (0.929) and restarts (0.938). Chunking the run restarted the search each chunk
-  and cost 1.7%; calibrating a rate and making one long run fixed it.
+  and cost 1.7%; calibrating a rate and making one long run fixed it. Making an iteration
+  10x cheaper with k-nearest candidate lists also failed: 0.9385 against 0.9530 through the
+  harness, reproducibly, because the restriction caps reachable quality. In isolation it
+  had looked like a win -- and that comparison was wrong, because it gave the full-scan
+  baseline fewer iterations than the solver actually gives it. Restarts with the fast
+  kernel confirmed the same shape: 0.9559 for one long run against 0.9369 for 32 restarts.
 - `hoffman1993` — the LP bound is 11.75 against a reference of 657. The 56x integrality gap
   is real, not an error: some columns cost 1 while covering 22 rows, so the LP tiles the
   rows fractionally for almost nothing while an exact partition cannot. It rules out every

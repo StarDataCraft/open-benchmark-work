@@ -5,7 +5,7 @@ Finish under the limit: a run still going when the limit hits scores zero even i
 already written its solution, so the solver gets the limit minus a safety margin."""
 import argparse, json, os, sys, time
 
-SAFETY = 2.5          # seconds kept back for loading, writing and interpreter exit
+SAFETY = 4.0          # one long run ends close to the limit, so keep more back
 
 def main():
     t0 = time.time()
