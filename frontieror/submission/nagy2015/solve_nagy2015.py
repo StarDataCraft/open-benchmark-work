@@ -68,18 +68,37 @@ def solve(data, time_limit=None):
         return int(dm[cust[mgr.IndexToNode(a)], cust[mgr.IndexToNode(b)]])
     cb = r.RegisterTransitCallback(dist)
     r.SetArcCostEvaluatorOfAllVehicles(cb)
-    dcb = r.RegisterUnaryTransitCallback(
-        lambda i: int(deliv[cust[mgr.IndexToNode(i)]]) if 1 <= mgr.IndexToNode(i) <= n else 0)
-    r.AddDimensionWithVehicleCapacity(dcb, 0, [C] * veh, True, 'Deliv')
+    # Combined cargo on board, which is what the statement asks: a vehicle leaves holding
+    # its route's deliveries, drops delivery goods and takes on pickups along the way, and
+    # the total must never exceed C. Deliveries and pickups may interleave freely -- nothing
+    # requires linehauls first. The start cumul is left free and pinned by making the end
+    # cumul equal the pickups collected.
+    #
+    # The restricted model that forced all deliveries before all pickups was validated on
+    # one instance, where it happened to cost nothing (13397 against 13413). Across the
+    # public set it costs a great deal: 0.8712 against 0.9515 on instance 2 and 0.8166
+    # against 0.8919 on instance 4.
+    def _load(i):
+        nd = mgr.IndexToNode(i)
+        if nd == 0: return 0
+        c = int(cust[nd])
+        return -int(deliv[c]) if nd <= n else int(pick[c])
+    lcb = r.RegisterUnaryTransitCallback(_load)
+    r.AddDimensionWithVehicleCapacity(lcb, 0, [C] * veh, False, 'Load')
     pcb = r.RegisterUnaryTransitCallback(
         lambda i: int(pick[cust[mgr.IndexToNode(i)]]) if mgr.IndexToNode(i) > n else 0)
     r.AddDimensionWithVehicleCapacity(pcb, 0, [C] * veh, True, 'Pick')
-    # phase: counts pickups already served; must still be 0 at every delivery node
-    fcb = r.RegisterUnaryTransitCallback(lambda i: 1 if mgr.IndexToNode(i) > n else 0)
-    r.AddDimension(fcb, 0, N, True, 'Phase')
-    ph = r.GetDimensionOrDie('Phase')
-    for node in range(1, n + 1):
-        ph.CumulVar(mgr.NodeToIndex(node)).SetMax(0)
+    load = r.GetDimensionOrDie('Load'); pk = r.GetDimensionOrDie('Pick')
+    sv = r.solver()
+    for v in range(veh):
+        sv.Add(load.CumulVar(r.End(v)) == pk.CumulVar(r.End(v)))
+    # The one ordering rule the formulation does impose, and the only one: no arc from a
+    # customer's backhaul node straight to its own linehaul node. The two are co-located, so
+    # that arc would be a degenerate second stop at the same place. It is constraint 15 in
+    # the checker, and leaving it out makes the answer infeasible on three of five public
+    # instances -- which is how much narrower it is than "all deliveries before all pickups".
+    for cst in range(1, n + 1):
+        sv.Add(r.NextVar(mgr.NodeToIndex(n + cst)) != mgr.NodeToIndex(cst))
     p = pywrapcp.DefaultRoutingSearchParameters()
     p.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.SAVINGS
     p.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH

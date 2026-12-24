@@ -28,6 +28,7 @@ Measured and rejected, all on the large instance:
 warm-started and bounded by it, which can only confirm or improve, and which is also what
 handles base constraints when an instance has them.
 """
+import random
 import sys
 import time
 
@@ -133,6 +134,67 @@ def _dive(cost, cols, R, deadline, base=None, stall=None):
     return (best[0], best[1]) if best[1] is not None else (None, None)
 
 
+
+def _greedy(cost, cols, R, deadline, base=None, limit=float('inf'), seed=2):
+    """Randomised greedy construction with restarts: most-constrained row first, then a
+    column chosen at random among those that still fit.
+
+    This is the other half of the problem. The dive wins where columns are narrow; it finds
+    no cover at all once density passes about 20%, because the wide columns overlap and the
+    cost-ordered search walks into dead ends every time. Choosing at random instead finds
+    covers there in a fraction of a second -- and on both dense public instances it reaches
+    the frozen reference exactly (331 and 180).
+
+    The ordering matters more than it looks: sorting candidates by cost per row, which is
+    what makes the dive work, makes this fail on exactly the instances it is here for.
+    """
+    rng = random.Random(seed)
+    n = len(cols)
+    mask = [0] * n
+    for j, cl in enumerate(cols):
+        m = 0
+        for r in cl: m |= 1 << r
+        mask[j] = m
+    by = [[] for _ in range(R)]
+    for j, cl in enumerate(cols):
+        for r in cl: by[r].append(j)            # natural order on purpose
+    for r in range(R):
+        if not by[r]: return None, None
+    FULL = (1 << R) - 1
+    D = lo = hi = None
+    if base is not None: D, lo, hi = base
+    nb = 0 if D is None else len(D)
+    best = [limit, None]
+    while time.time() < deadline:
+        cov = 0; pick = []; acc = 0.0; tot = [0.0] * nb; ok = True
+        while cov != FULL:
+            rem = FULL & ~cov
+            br, bn = -1, 1 << 30
+            for i in range(R):
+                if rem >> i & 1:
+                    c = 0
+                    for j in by[i]:
+                        if not (mask[j] & cov):
+                            c += 1
+                            if c >= bn: break
+                    if c < bn: bn = c; br = i
+                    if bn <= 1: break
+            if br < 0 or bn == 0: ok = False; break
+            cand = [j for j in by[br] if not (mask[j] & cov)]
+            if nb:
+                cand = [j for j in cand
+                        if all(tot[b] + D[b][j] <= hi[b] + 1e-9 for b in range(nb))]
+                if not cand: ok = False; break
+            j = cand[rng.randrange(min(12, len(cand)))] if rng.random() < 0.8 \
+                else cand[rng.randrange(len(cand))]
+            cov |= mask[j]; pick.append(j); acc += cost[j]
+            for b in range(nb): tot[b] += D[b][j]
+            if acc >= best[0]: ok = False; break   # already dearer than the incumbent
+        if ok and acc < best[0] and all(lo[b] - 1e-9 <= tot[b] for b in range(nb)):
+            best[0] = acc; best[1] = list(pick)
+    return (best[0], best[1]) if best[1] is not None else (None, None)
+
+
 def _base_ok(data, sel):
     parts = _base_parts(data)
     if parts is None: return True
@@ -164,8 +226,33 @@ def solve(data, time_limit=None):
     # instance, and an empty selected_rotations is rejected outright.
     # One dive, not two: each call restarts from scratch, so a 2 s attempt followed by a
     # 1 s attempt never reaches the ~2.7 s of continuous search the first cover needs.
-    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.70 * tl), base,
-                        stall=max(4.0, 0.25 * tl))
+    # The two constructions cover different instances, so both run and the better wins:
+    # over the five public instances the dive scores 0.49, 1.00, 0.56 and fails twice, while
+    # the greedy scores 0.24, 0.03, 0.10, 1.00, 1.00. Taking the best of each turns two
+    # zeros into two exact matches of the reference.
+    # Shares of the budget, never floors: floors on three phases add up and overrun, and a
+    # run past the limit scores zero however good its answer. At a 6 s limit that leaves the
+    # dive 2.8 s, just under the ~3 s it needs on the hardest public instance -- which is the
+    # honest outcome, not something to buy with an overrun.
+    dcost, dsel = _dive(cost, cols, R, t0 + 0.55 * tl, base, stall=max(3.0, 0.15 * tl))
+    gcost, gsel = _greedy(cost, cols, R, t0 + 0.85 * tl, base,
+                          limit=dcost if dsel is not None else float('inf'))
+    if gsel is not None and (dsel is None or gcost < dcost):
+        dcost, dsel = gcost, gsel
+    if tl - (time.time() - t0) > 3.0:                 # spend what is left on more restarts
+        g2c, g2s = _greedy(cost, cols, R, t0 + 0.93 * tl, base,
+                           limit=dcost if dsel is not None else float('inf'), seed=99)
+        if g2s is not None and (dsel is None or g2c < dcost):
+            dcost, dsel = g2c, g2s
+
+    # Building a model over 15000 columns costs a second or two whatever the solve time,
+    # which at a small budget is the difference between finishing and overrunning. CP-SAT
+    # has never improved on the constructions here, so it is simply skipped when the time
+    # left would mostly go on building it.
+    if tl - (time.time() - t0) < 6.0:
+        return _emit(cost, n, dsel) if dsel is not None else {
+            'objective_value': float('inf'), 'selected_rotations': [],
+            'variable_values': {str(j): 0.0 for j in range(n)}}
 
     m = cp_model.CpModel()
     x = [m.NewBoolVar(f'x{j}') for j in range(n)]
