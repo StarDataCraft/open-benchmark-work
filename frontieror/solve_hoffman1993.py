@@ -56,7 +56,7 @@ def _base_parts(data):
     return [list(map(float, r)) for r in rows], list(map(float, lo)), list(map(float, hi))
 
 
-def _dive(cost, cols, R, deadline, base=None):
+def _dive(cost, cols, R, deadline, base=None, stall=None):
     """Depth-first exact cover: most-constrained row first, cheapest cost-per-row inside it.
 
     With base constraints, a cover is accepted only when every base's weighted total lies
@@ -78,6 +78,7 @@ def _dive(cost, cols, R, deadline, base=None):
         if not by[i]: return None, None
     FULL = (1 << R) - 1
     best = [float('inf'), None]
+    last = [time.time()]            # when the incumbent last moved
     D = lo = hi = None
     if base is not None:
         D, lo, hi = base
@@ -85,10 +86,15 @@ def _dive(cost, cols, R, deadline, base=None):
     tot = [0.0] * nb
 
     def rec(rem, acc):
-        if time.time() > deadline: return True
+        now = time.time()
+        if now > deadline: return True
+        # Ranking breaks ties on time, so searching past the last improvement costs the
+        # tie-break and buys nothing. On this instance the first cover arrives at 2.7 s and
+        # eight separate approaches failed to beat it, so a stall window ends the run.
+        if stall and best[1] is not None and now - last[0] > stall: return True
         if rem == 0:
             if acc < best[0] and all(lo[b] - 1e-9 <= tot[b] <= hi[b] + 1e-9 for b in range(nb)):
-                best[0] = acc; best[1] = list(sel)
+                best[0] = acc; best[1] = list(sel); last[0] = now
             return False
         # most-constrained row, counting with an early exit so no full list is built
         brow, bn = -1, 1 << 30
@@ -158,7 +164,8 @@ def solve(data, time_limit=None):
     # instance, and an empty selected_rotations is rejected outright.
     # One dive, not two: each call restarts from scratch, so a 2 s attempt followed by a
     # 1 s attempt never reaches the ~2.7 s of continuous search the first cover needs.
-    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.70 * tl), base)
+    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.70 * tl), base,
+                        stall=max(4.0, 0.25 * tl))
 
     m = cp_model.CpModel()
     x = [m.NewBoolVar(f'x{j}') for j in range(n)]
@@ -184,7 +191,11 @@ def solve(data, time_limit=None):
         hs = set(dsel)
         for j in range(n): m.AddHint(x[j], 1 if j in hs else 0)
     s = cp_model.CpSolver()
-    s.parameters.max_time_in_seconds = max(1.0, tl - (time.time() - t0) - 1.0)
+    # CP-SAT follows the dive only to confirm or improve on it, and measured over 40 s with
+    # the dive's bound and hint it never improved. Cap its slice: the unused time is worth
+    # more on the tie-break than a search that has not paid once.
+    left = tl - (time.time() - t0) - 1.0
+    s.parameters.max_time_in_seconds = max(1.0, min(left, 0.25 * tl) if dsel is not None else left)
     s.parameters.num_search_workers = 2
     st = s.Solve(m)
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):

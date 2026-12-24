@@ -98,6 +98,35 @@ solver actually gives it. The same mistake had been made once before, on a decod
 question. **Any claimed improvement is measured through the real entry point, at the real
 budget, against the real incumbent, and on more than one seed.**
 
+## 6b. Ties are broken on time, so stop when the search stops paying
+
+Teams are ranked by stage score and then by a normalised time, lower first. Near the top of
+this leaderboard the scores sit within 0.002 of each other, so in practice the tie-break is
+what separates teams. Time for an infeasible instance counts as the full limit, which is
+one more reason a complete answer matters more than a good one.
+
+Three of the eight solvers were spending most of their budget after their last improvement.
+Instrumenting one showed the shape: the routing search reports 127 solutions and improves on
+113 of them, all within the first 3.1 seconds of a 50 second run.
+
+Stopping on a stall, with every objective unchanged:
+
+| solver | before | after |
+|---|---|---|
+| routing, OR-Tools guided local search | 54.2 s | 28.4 s |
+| set partitioning, depth-first dive | 56.8 s | 32.0 s |
+| perishables, perturb and reconverge | 54.9 s | 28.5 s |
+
+Two details decide whether this works. The guard must be the **idle stretch**, not the
+number of events: a guided local search accepts worse solutions deliberately, and after its
+last improvement it reports only about a dozen more, so a high count threshold never fires.
+And the rule must be able to **not** fire -- on the other three problems the search is still
+improving when the budget ends, and there it stays quiet.
+
+OR-Tools' own `improvement_limit_parameters` was tried first and is not a substitute: it
+never fired on the problem that wastes 47 of 50 seconds, and on the problem that genuinely
+needs its budget it stopped at 7 s with a 3% worse answer.
+
 ## 7. Sandbox facts worth not rediscovering
 
 - `/work/algorithm` is read-only: nothing compiles at run time, and numba caching must be
@@ -106,3 +135,11 @@ budget, against the real incumbent, and on more than one seed.**
   pyomo; extra packages are declared in the submission form.
 - Commercial solvers are forbidden on the main track.
 - A run still going at the limit scores zero even if it has already written its answer.
+- Time limits are 10 s, 60 s or 5 min depending on the problem's class, so a solver must
+  degrade gracefully at 10 s and not only at 60.
+- An instance score is the reference over the objective (minimisation) or its inverse,
+  capped at 2, so beating the reference pays up to double. A problem's score is the mean
+  over its private instances and a round's is the mean over its problems, with missing
+  problems counting zero.
+- Feasibility is checked to about 1e-5, and the reported objective must match the
+  recomputed one to about 0.5%.

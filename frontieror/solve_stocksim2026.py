@@ -337,6 +337,10 @@ def solve(data, time_limit=None):
     rng = np.random.default_rng(0)
     bestreg = reg.copy(); bestexp = exp.copy(); bestcost = best
     rounds = 0
+    # Ranking breaks ties on time, so rounds that stop paying are a pure loss. Measured on a
+    # T=10 instance: 277021 at a 25 s budget and the same at 60 s.
+    idle_rounds = 0; t_last = time.time()
+    stall_rounds = 8; stall_time = max(5.0, 0.30 * tl)
     while True:
       rounds += 1
       improved = True
@@ -386,7 +390,11 @@ def solve(data, time_limit=None):
       cur = full_cost(reg, exp)
       if cur < bestcost:
           bestcost = cur; bestreg = reg.copy(); bestexp = exp.copy()
+          idle_rounds = 0; t_last = time.time()
+      else:
+          idle_rounds += 1
       if time.time() - t0 > tl - 1.5: break
+      if idle_rounds >= stall_rounds and time.time() - t_last > stall_time: break
       # perturb a handful of nodes and re-converge; the incumbent is never lost
       reg[:] = bestreg; exp[:] = bestexp
       k = max(1, B // 8)
