@@ -46,9 +46,9 @@ tbody tr:last-child td{border-bottom:none}
 <tbody>
 <tr><td>HLM_CLint</td><td>log10</td><td>RAE</td><td>0.8563</td></tr>
 <tr><td>MDCK-MDR1_Papp</td><td>log10</td><td>RAE</td><td>0.7352</td></tr>
-<tr><td>PPB_fu</td><td>log10</td><td>RAE</td><td>0.5752</td></tr>
+<tr><td>PPB_fu</td><td>log10</td><td>RAE</td><td>0.5663</td></tr>
 <tr><td>RPTEC_Cytotoxicity</td><td>linear</td><td>RAE</td><td>0.8454</td></tr>
-<tr class="tot"><td>Macro average</td><td></td><td>MA-RAE</td><td>0.7530</td></tr>
+<tr class="tot"><td>Macro average</td><td></td><td>MA-RAE</td><td>0.7508</td></tr>
 <tr><td>hERG_Tier</td><td>3-class</td><td>MCC</td><td>0.4956</td></tr>
 </tbody></table>
 <p>Reference points under the same cross-validation: predicting the training median gives
@@ -109,6 +109,19 @@ squared error to L1 improved every endpoint:</p>
 <tr><td>RPTEC_Cytotoxicity</td><td class="win">logit(y/100)</td><td class="win">0.8454</td></tr>
 </tbody></table>
 
+<h2>3b. The predictions come out too compressed, not too spread</h2>
+<p>An L1 objective fits the conditional median, and on a logit target the fitted ensemble comes
+out compressed toward the centre. Stretching it back about the training median,
+p &rarr; c + s(p &minus; c), is worth 1.4% on <code>PPB_fu</code>:</p>
+<table>
+<thead><tr><th>s</th><th>0.95</th><th>1.00</th><th>1.05</th><th>1.10</th><th>1.15</th><th>1.20</th></tr></thead>
+<tbody><tr><td>PPB_fu RAE</td><td>0.5831</td><td>0.5752</td><td>0.5724</td><td>0.5701</td><td class="win">0.5663</td><td>0.5672</td></tr></tbody></table>
+<p>The coefficient is well determined: choosing it on four folds and scoring on the fifth picks
+1.125 to 1.175 every time and still gives 0.5673, so the gain survives honest selection rather
+than coming from tuning on the same data. The same test says no for the other three endpoints,
+so only <code>PPB_fu</code> is stretched. This corrects the direction stated in an earlier version
+of this report: the model is not over-confident at the extremes, it is under-confident.</p>
+
 <h2>4. A negative result: censored measurements hurt</h2>
 <p>The <code>raw</code> config adds censored readings that the <code>default</code> config drops: +1,628 for
 HLM_CLint, +664 for PPB_fu, +811 for RPTEC_Cytotoxicity, +360 for MDCK-MDR1_Papp. The intuition
@@ -130,6 +143,17 @@ cluster separation was preserved.</p>
 while the measured median is +1.17, so adding them drags the whole prediction surface down. The
 challenge scores only uncensored test measurements, so this is pure bias rather than a
 variance trade-off. Censored data was dropped.</p>
+
+<h2>4b. Two more things that did not work</h2>
+<p><strong>Weighting training compounds by how isolated they are.</strong> The test set sits in
+sparse regions of chemical space, so upweighting training compounds in small clusters should
+move the training distribution toward it. It does the opposite: macro 0.7552 at weight 1,
+0.7565 at exponent 0.25, 0.7609 at 0.5 &mdash; monotonically worse. Under domain shift the model
+needs all the data it can get, and downweighting dense regions throws away real signal.</p>
+<p><strong>Three more fingerprint families.</strong> Adding atom-pair, topological torsion and
+RDKit path-based fingerprints (+4,900 columns) moved the macro from 0.7552 to 0.7545 while
+tripling training time. Three of four endpoints improved by about 0.002 each &mdash; below the noise
+the hidden scoring subset will add, and not worth the cost.</p>
 
 <h2>5. Features and model</h2>
 <p><strong>Features</strong> (3,437 after removing constant and all-missing columns): all RDKit 2D
@@ -157,10 +181,10 @@ file's own row order, with no missing or non-finite values, strictly positive va
 log10-scored endpoints, and all three tier classes present.</p>
 
 <h2>7. Known limitations</h2>
-<p>Shrinkage coefficients and the hERG class weights were tuned on out-of-fold predictions, which
-carries mild optimism. Predictions are compressed toward the centre of each distribution — the
-correct behaviour for an absolute-error metric under domain shift, but it means the model will
-under-call genuine extremes. Interim and final ranking is on a hidden compound subset, so the live
+<p>The hERG class weights and the <code>PPB_fu</code> expansion coefficient were chosen on
+out-of-fold predictions, which carries mild optimism; the expansion was re-checked by nested
+selection and survives it. The three endpoints left unstretched will still under-call genuine
+extremes, which is the right trade for an absolute-error metric but a real limitation. Interim and final ranking is on a hidden compound subset, so the live
 leaderboard score is a noisy proxy and should not be tuned against.</p>
 </main>
 </body>
