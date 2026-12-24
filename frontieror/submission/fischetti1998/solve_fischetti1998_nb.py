@@ -66,7 +66,10 @@ def solve(data, time_limit=None):
     out = _pack(order, prizes, T, best, blen, n)
     left = tl - (time.time() - t0) - 0.3
     if left > 0.5:
-        iters = max(100, int(rate * left))
+        # Plan for 70% of what the rate says fits. The risk is not the margin at the end
+        # but the rate itself: a short probe can over-estimate it, and the single long run
+        # then overruns, which scores zero. Under-planning costs about half a percent.
+        iters = max(100, int(rate * left * 0.7))
         sc2, blen2, best2 = run(P, M, n, budget, iters, 12345)
         if sc2 > out['objective_value']:
             out = _pack(order, prizes, T, best2, blen2, n)

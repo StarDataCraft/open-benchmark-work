@@ -127,6 +127,25 @@ OR-Tools' own `improvement_limit_parameters` was tried first and is not a substi
 never fired on the problem that wastes 47 of 50 seconds, and on the problem that genuinely
 needs its budget it stopped at 7 s with a 3% worse answer.
 
+## 6c. When a run can overrun, under-plan it
+
+The orienteering solver calibrates an iteration rate from a short probe and then makes one
+long run. The rate is the risk, not the margin at the end: a probe taken under different
+load can over-estimate it by a factor, and then the single long run overruns the limit and
+scores zero. The same instance finished anywhere between 28 s and 57 s of a 60 s limit.
+
+Planning for 70% of what the rate says fits costs about 1.4% of score (mean 0.944 to 0.930)
+and takes the worst observed run from 57 s to 36 s. An overrun costs the whole instance, so
+a 1.4% certain loss buys out a risk worth far more than that -- and the shorter run helps
+the time tie-break as well.
+
+Three other ways to handle this budget were tried and all measured worse: a clock-driven
+chunked loop warm-started from the previous chunk (below its own spread, and overran once to
+75 s); doubling the iteration count until the clock stops it, which is exact because run(2N)
+repeats run(N) but spends half the budget repeating work (0.914-0.931 against 0.928-0.953);
+and raising the wrapper's safety margin, which costs the same score and protects less,
+because it does not address a rate estimate that is wrong by a factor.
+
 ## 7. Sandbox facts worth not rediscovering
 
 - `/work/algorithm` is read-only: nothing compiles at run time, and numba caching must be
