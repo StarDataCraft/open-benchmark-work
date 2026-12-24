@@ -11,7 +11,7 @@ shipped with the benchmark; below 1.0 beats the reference on a minimisation prob
 | cordeau2006 | dial-a-ride | 1.000 | **0.971** | unproven after 3600 s |
 | bodur2017 | stochastic capacitated facility location | 1.000 | 1.0012 | optimal, 360 s |
 | barnhart2000 | origin-destination integer multicommodity flow | 1.000 | 1.004 | optimal, 699 s |
-| fischetti1998 | orienteering (maximisation) | 1.000 | 0.953 | optimal, 44 s |
+| fischetti1998 | orienteering (maximisation) | 1.000 | 0.940-0.953 | optimal, 44 s |
 | hoffman1993 | set partitioning | 1.000 | 2.030 | unproven after 3600 s |
 | stocksim2026 | joint replenishment of perishables, branching demand | optimal | — | no public reference |
 | wang2019_lmts | last-mile shuttle routing and scheduling | optimal | — | no public reference |
@@ -31,6 +31,10 @@ independently four times: under 60 s, more machinery loses to less.
   had looked like a win -- and that comparison was wrong, because it gave the full-scan
   baseline fewer iterations than the solver actually gives it. Restarts with the fast
   kernel confirmed the same shape: 0.9559 for one long run against 0.9369 for 32 restarts.
+  Replacing the calibration probe with a clock-driven loop, warm-starting each chunk from the
+  previous tour so chunking would lose nothing, removed the 1% run-to-run spread but scored
+  below both ends of it and overran to 75 s once, because a doubling chunk can carry a single
+  chunk past the deadline. An overrun scores zero, so the spread was the better trade.
 - `hoffman1993` — the LP bound is 11.75 against a reference of 657. The 56x integrality gap
   is real, not an error: some columns cost 1 while covering 22 rows, so the LP tiles the
   rows fractionally for almost nothing while an exact partition cannot. It rules out every

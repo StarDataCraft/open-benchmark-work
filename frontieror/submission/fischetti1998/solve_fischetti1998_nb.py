@@ -9,6 +9,15 @@ a random run of cities. Plainness is deliberate -- Or-opt (0.933), removing the 
 efficient cities instead of a random run (0.929) and restarts from scratch (0.938) all
 measured worse than this (0.955) inside 60 s.
 
+Restricting insertion positions and 2-opt partners to each city's K nearest neighbours was
+tried too, and rejected. It is 10x faster per iteration (3300 against 320 a second at
+n=500) and looked like a win in isolation -- mean 0.9466 against 0.9353 over three seeds --
+but through the real harness it scores 0.9385 against this kernel's 0.9530, reproducibly.
+The isolated comparison was unfair: it gave the full-scan baseline fewer iterations than the
+solver actually gives it. The restriction caps reachable quality, because a high-prize
+distant city can never be inserted, and the full scan is still improving at the iteration
+counts the budget allows rather than saturating. Kept in op_numba2.py as a recorded result.
+
 The hot loop is numba-jitted rather than C: the sandbox runs `python solve.py` from a
 read-only folder, so a binary built elsewhere cannot be shipped.
 """
