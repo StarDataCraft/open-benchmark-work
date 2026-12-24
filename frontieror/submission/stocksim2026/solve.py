@@ -5,7 +5,8 @@ Finish under the limit: a run still going when the limit hits scores zero even i
 already written its solution, so the solver gets the limit minus a safety margin."""
 import argparse, json, os, sys, time
 
-SAFETY = 4.0          # numba JIT runs inside the budget here, so keep more back
+SAFETY = 4.0        # seconds kept back for loading, writing and interpreter exit
+SAFETY_FRAC = 0.15    # ...but never more than this share of a small budget
 
 def main():
     t0 = time.time()
@@ -17,7 +18,8 @@ def main():
     with open(a.instance) as f:
         data = json.load(f)
     import solve_stocksim2026 as S
-    budget = max(1.0, a.time_limit - SAFETY - (time.time() - t0))
+    keep = min(SAFETY, SAFETY_FRAC * a.time_limit)
+    budget = max(1.0, a.time_limit - keep - (time.time() - t0))
     try:
         sol = S.solve(data, budget)
     except Exception:

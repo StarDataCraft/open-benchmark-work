@@ -123,9 +123,9 @@ def solve(data, time_limit=None):
     # first and keeps it until it has one. Handing over early scores zero: at a 10 s budget
     # the earlier 35% split left it 2.5 s, just short of the 2.7 s it needs on the practice
     # instance, and an empty selected_rotations is rejected outright.
-    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.60 * tl))
-    if dsel is None:
-        dcost, dsel = _dive(cost, cols, R, time.time() + max(1.0, 0.30 * tl))
+    # One dive, not two: each call restarts from scratch, so a 2 s attempt followed by a
+    # 1 s attempt never reaches the ~2.7 s of continuous search the first cover needs.
+    dcost, dsel = _dive(cost, cols, R, time.time() + max(2.0, 0.70 * tl))
     if dsel is not None and base and not _base_ok(data, dsel):
         dcost, dsel = None, None                     # the dive ignores base constraints
 
