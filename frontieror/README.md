@@ -46,6 +46,13 @@ independently four times: under 60 s, more machinery loses to less.
   greedy dispatcher scored 3836 in well under a second. Randomised restarts of the
   dispatcher reached 3283. The exact model now runs only on small instances, warm-started
   and bounded by the greedy, and its answer is kept only when it is genuinely better.
+  Stress testing then found the real hazard: boarding every rider by `last_departure` is a
+  hard constraint, and a plan that strands even one is worth nothing, so a dispatcher that
+  gives up returns an empty answer and scores zero. The rule that maximises riders moved per
+  vehicle-minute ignores cost yet wins outright when waiting is weighted heavily (49428
+  against 56254), which is why the restarts now follow whichever rules the deterministic
+  pass did best with instead of a fixed guess. Stranded late arrivals are seated on an
+  existing trip that already passes their stop, since those trips run far from full.
 
 **Read the checker, not the prose.** `stocksim2026`'s statement works an example and gives
 `objective_value = 87`; replaying the plan it describes gives 97. The checker settles it:

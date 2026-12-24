@@ -17,6 +17,23 @@ first and always stands; the exact model is tried only on small instances, warm-
 from the greedy and bounded by it, and its answer is used only if it is actually better.
 The rest of the budget goes to randomised restarts of the dispatcher, which is where the
 gains are at scale.
+
+Five dispatch rules are tried. Which one wins depends on the wait-to-ride weighting, which
+varies by instance, so the restarts are spent on whichever rules the deterministic pass
+actually did best with rather than on a fixed guess. Measured across three instances, fixed
+choices swing 5-11% either way; following the ranking is best or near-best on each:
+
+    rule set used for restarts        big     feas1    feas2
+    all five                        3404     49428   115044
+    cost-aware only                 3307     52232   129588
+    ranked by the deterministic pass 3352     49652   113599
+
+Boarding every rider by last_departure is a hard constraint and cost is not, so a plan that
+strands anyone is worthless. When the forward pass strands a few late arrivals, they are
+seated on an existing trip that already passes their stop -- the trips it sends are far from
+full (1635 riders over 188 trips with 2820 seats). That repair is insurance for a tight
+instance, not a search step: on a plan far from feasible it cannot help and only costs
+restarts, so those are abandoned at once.
 """
 import random
 import time
@@ -74,12 +91,13 @@ def _dispatch(data, rng=None, hold=0, mode=0):
                 if mode == 0: key = (-served, sum(rt['ride_times']))
                 elif mode == 1: key = (-served * 1000 // max(1, sum(rt['ride_times'])), 0)
                 elif mode == 2: key = (-(ww * served * (age + 1) - rw * ride), 0)
-                else: key = (-age, -served)
+                elif mode == 3: key = (-age, -served)
+                else: key = (-served * 1000 // max(1, int(rt['duration'])), 0)
                 cands.append((key, r))
             if not cands: break
             cands.sort()
             # must everyone still board in time? then never hold a vehicle back
-            slack_ok = remaining == 0 or t + hold <= last
+            slack_ok = (remaining == 0 or t + hold <= last) and mode != 4
             if hold and slack_ok and cands[0][0][0] > -cap:
                 soon = any(rel[j][tt] for j in range(J) for tt in range(t + 1, min(last, t + hold) + 1))
                 if soon: break
@@ -98,8 +116,35 @@ def _dispatch(data, rng=None, hold=0, mode=0):
             free_at[v] = t + int(rt['duration'])
             trips.append({'vehicle': int(v), 'departure': int(t), 'route': int(r),
                           'board': [int(x) for x in board]})
-    if any(sum(w) for w in waiting):                 # someone never boarded: unusable
-        return None
+    short = sum(sum(w) for w in waiting)
+    if short:
+        # Repair is insurance for a tight instance, not a search step: on a plan that is far
+        # from feasible it cannot help and only costs restarts, so give up on those at once.
+        if short > 1 + sum(sum(r) for r in rel) // 20: return None
+        # The forward pass can strand a handful of late arrivals once every vehicle is out,
+        # yet the trips it did send are far from full (measured: 1635 riders over 188 trips
+        # with 2820 seats). Seat them on an existing trip that already passes their stop.
+        # It costs waiting and riding time, but an unserved rider makes the whole plan
+        # worthless, so feasibility is bought at any price the trips already paid for.
+        byst = [[] for _ in range(J)]
+        for k, tr in enumerate(trips):
+            for p, st in enumerate(routes[tr['route']]['stops']): byst[st].append((k, p))
+        for st in range(J):
+            for a in range(last + 1):
+                while waiting[st][a] > 0:
+                    placed = False
+                    for k, p in byst[st]:
+                        tr = trips[k]
+                        if tr['departure'] < a: continue
+                        if sum(tr['board']) >= cap: continue
+                        take = min(waiting[st][a], cap - sum(tr['board']))
+                        tr['board'][p] += take; waiting[st][a] -= take
+                        obj += ww * (tr['departure'] - a) * take \
+                             + rw * int(routes[tr['route']]['ride_times'][p]) * take
+                        placed = True
+                        if waiting[st][a] == 0: break
+                    if not placed: break
+        if any(sum(w) for w in waiting): return None     # genuinely unservable
     return {'objective_value': float(obj), 'trips': trips}
 
 
@@ -213,11 +258,18 @@ def solve(data, time_limit=None):
     tl = 55.0 if time_limit is None else float(time_limit)
     t0 = time.time()
     best = None
-    for mode in (0, 1, 2, 3):                        # cheap deterministic rules first
+    # Mode 4 maximises riders moved per vehicle-minute. It ignores cost, yet when waiting is
+    # weighted heavily "move them fast" and "keep cost down" coincide: measured 49428 against
+    # 56254 for the cost-aware rules at wait_weight 3. So it runs here with the others, where
+    # one pass each is cheap and the cheapest plan simply wins.
+    scored = {}
+    for mode in (0, 1, 2, 3, 4):                     # cheap deterministic rules first
         for hold in (0, 1, 2):
             c = _dispatch(data, None, hold, mode)
-            if c and (best is None or c['objective_value'] < best['objective_value']):
-                best = c
+            if not c: continue
+            v = c['objective_value']
+            if mode not in scored or v < scored[mode]: scored[mode] = v
+            if best is None or v < best['objective_value']: best = c
     routes = data['routes']; last = int(data['last_departure'])
     size = sum(1 + len(r['stops']) for r in routes) * (last + 1)
     if size <= 4000:                                 # small enough for the exact model
@@ -225,13 +277,24 @@ def solve(data, time_limit=None):
         if e and (best is None or e['objective_value'] < best['objective_value']):
             best = e
         return best if best else _dispatch(data, None, 0, 0)
+    rank = sorted(scored, key=lambda m: scored[m])
+    pool = (rank[:1] * 3 + rank[1:3]) if rank else []     # favour the best, keep two others
     rng = random.Random(12345)                       # otherwise: randomised restarts
     while time.time() - t0 < tl - 0.5:
-        c = _dispatch(data, rng, rng.choice((0, 0, 1, 2, 3)), rng.choice((0, 0, 1, 2, 3)))
+        # while nothing feasible has been found, search with the throughput rule only:
+        # boarding everyone by last_departure is a hard constraint, cost is not
+        # Which rule wins depends on the wait-to-ride weighting, and that varies by instance,
+        # so rather than guess, spend the restarts on whichever rules the deterministic pass
+        # actually did best with: measured swings of 5-11% between fixed choices either way.
+        md = 4 if not pool else pool[rng.randrange(len(pool))]
+        c = _dispatch(data, rng, 0 if best is None else rng.choice((0, 0, 1, 2, 3)), md)
         if c and (best is None or c['objective_value'] < best['objective_value']):
             best = c
     return best
 
 
 def fallback(data):
-    return _dispatch(data, None, 0, 0) or {'objective_value': 0.0, 'trips': []}
+    for mode in (4, 0, 1, 2, 3):
+        c = _dispatch(data, None, 0, mode)
+        if c: return c
+    return {'objective_value': 0.0, 'trips': []}
